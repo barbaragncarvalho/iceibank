@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios from './clienteInterno.js';
 import * as config from '../config.js';
 
 
@@ -74,8 +74,16 @@ function criarServicoBully(idAgencia, relogio, registro) {
 
 
     function receberCoordenador(liderId, vetorRecebido) {
-        liderAtual = liderId;
         const vetor = relogio.aoReceber(vetorRecebido);
+        // Regra do Bully: um líder com id MENOR que o meu não vale. Isso acontece
+        // quando uma agência sobe antes das outras e se autoproclama líder. Em vez
+        // de aceitar, disputo a liderança (e vou vencer, pois meu id é maior).
+        if (liderId < idAgencia) {
+            registro.registrar('LIDER_MENOR_REJEITADO', vetor, { liderId, agencia: idAgencia });
+            iniciarEleicao();
+            return;
+        }
+        liderAtual = liderId;
         registro.registrar('LIDER_ANUNCIADO', vetor, { liderId, agencia: idAgencia });
     }
 

@@ -1,35 +1,28 @@
 import express from 'express';
-import * as contasController from './controllers/contasController.js';
-import * as transferenciasController from './controllers/transferenciasController.js';
+import autenticacaoInterna from './middlewares/autenticacaoInterna.js';
 
-const router = express.Router();
+function criarRotas({ contas, transferencias, protocolo }) {
+  const r = express.Router();
 
-router.post('/contas', contasController.criarConta);
-router.get('/contas/:id', contasController.consultarSaldo);
-router.post('/contas/:id/depositar', contasController.depositar);
-router.post('/contas/:id/sacar', contasController.sacar);
+  // Rotas públicas (clientes e app Flutter). GET /bully/lider continua público
+  // para o app descobrir o líder sem precisar do segredo interno.
+  r.post('/contas', contas.criar);
+  r.get('/contas/:id', contas.obter);
+  r.post('/contas/:id/depositar', contas.depositar);
+  r.post('/contas/:id/sacar', contas.sacar);
+  r.post('/transferencias', transferencias.transferir);
+  r.get('/bully/lider', protocolo.lider);
 
-router.post('/transferencias', transferenciasController.transferir);
+  // Rotas internas: só com o token compartilhado entre agências.
+  r.post('/bully/eleicao', autenticacaoInterna, protocolo.eleicao);
+  r.post('/bully/coordenador', autenticacaoInterna, protocolo.coordenadorAnunciado);
+  r.post('/2pc/coordenar', autenticacaoInterna, transferencias.coordenarARequisicao);
+  r.post('/2pc/preparar', autenticacaoInterna, protocolo.preparar);
+  r.post('/2pc/decidir', autenticacaoInterna, protocolo.decidir);
+  r.get('/2pc/status/:txId', autenticacaoInterna, protocolo.status);
+  r.get('/2pc/transacoes', autenticacaoInterna, protocolo.transacoes);
 
-router.post('/bully/eleicao', (req, res) => {
-const { origemId, vetorEnvio } = req.body;
-req.app.locals.bully.receberEleicao(origemId, vetorEnvio);
-res.sendStatus(200);
-});
+  return r;
+}
 
-
-router.post('/bully/coordenador', (req, res) => {
-const { liderId, vetorEnvio } = req.body;
-req.app.locals.bully.receberCoordenador(liderId, vetorEnvio);
-res.sendStatus(200);
-});
-
-
-router.get('/bully/lider', (req, res) => {
-const liderAtual = req.app.locals.bully.obterLiderAtual();
-res.json({ idAgencia: req.app.locals.idAgencia, liderAtual });
-});
-
-router.post('/contas/:id/sincronizar', contasController.sincronizarOperacaoPendente);
-
-export default router;
+export default criarRotas;
