@@ -183,3 +183,49 @@ A diferença foi na forma de construir a interface e gerenciar o comportamento d
 
 4. Em comparação com a abordagem assíncrona da Sprint 2 que debitava a conta de origem primeiro e só depois publicava a mensagem de crédito no RabbitMQ, o 2PC garante a atomicidade (tudo ou nada). Então, o dinheiro nunca sai de uma conta sem entrar na outra, eliminando o risco de perdas financeiras caso a agência caia ou a fila falhe entre o débito e o envio da mensagem. Entretanto, o 2PC introduz custos de latência e disponibilidade, pois a transferência deixa de ser imediata e precisa aguardar duas etapas de comunicação pela rede e gravações síncronas em disco antes de responder ao cliente, além de tornar o sistema bloqueante, já que, se o coordenador cair após a fase de votação, o saldo reservado fica travado até que ele se recupere.
 
+
+### Registro dos Cenários de Falha (Parte D)
+
+#### Cenário 1: Participante fora do ar na fase 1
+
+* **O que foi feito:** A `agencia-1` (responsável pela conta de destino `1`) foi parada manualmente via `docker compose stop agencia-1` antes do envio de uma transferência de R$ 100 da conta `0` para a conta `1`. Em seguida, a agência foi religada com `docker compose start agencia-1`.
+* **O que se esperava:** Que o coordenador não obtivesse resposta da `agencia-1` dentro do tempo limite (timeout), considerasse o voto como `NAO` e decidisse pelo `ABORT` da transação, liberando o valor reservado na conta de origem.
+* **O que se observou:** A transferência foi abortada por timeout (`ABORT`), e a `agencia-0` desfez a reserva de R$ 100 imediatamente.
+* **Verificação do invariante:** **Respeitado.** Nenhum valor foi debitado ou creditado, a soma total dos saldos permaneceu inalterada e `reservado` voltou a `0`.
+
+---
+
+#### Cenário 2: Participante cai depois de votar (`participante-apos-votar`)
+
+* **O que foi feito:** Foi configurada a variável `FALHA_2PC_0="participante-apos-votar"` na `agencia-0` (conta `0` com saldo de R$ 1.000 e conta `1` com saldo de R$ 500) e disparada uma transferência de R$ 100 da conta `0` para a conta `1`.
+* **O que se esperava:** Que a `agencia-0` gravasse a reserva em disco, votasse `SIM` e caísse antes de responder ao coordenador; que o coordenador decidisse `ABORT` por timeout; e que, ao reiniciar automaticamente, a `agencia-0` consultasse o coordenador e liberasse a reserva.
+* **O que se observou:** A transferência retornou `ABORT` (`"Agência não respondeu a tempo."`). Nos logs da `agencia-0`, confirmou-se a queda logo após o voto e a resolução automática após o reinício.
+* **Verificação do invariante:** **Respeitado.** A soma dos saldos permaneceu em R$ 1.500 (conta `0` com R$ 1.000 e conta `1` com R$ 500) e nenhuma reserva ficou presa (`reservado: 0`).
+
+---
+
+#### Cenário 3: Coordenador cai antes de decidir (`coordenador-antes-de-decidir`)
+
+* **O que foi feito:** Foi configurada a variável `FALHA_2PC_2="coordenador-antes-de-decidir"` na líder (`agencia-2`) e disparada uma transferência de R$ 100 da conta `0` (R$ 1.000) para a conta `1` (R$ 500).
+* **O que se esperava:** Que os participantes votassem `SIM`, o coordenador caísse antes de gravar qualquer decisão e, ao reiniciar automaticamente, aplicasse o aborto presumido (`2PC_ABORTO_PRESUMIDO`), comunicando o `ABORT` aos participantes para liberarem as reservas.
+* **O que se observou:** O cliente recebeu erro 503 (`"Coordenador indisponível. Nada foi aplicado; tente novamente."`). Ao reiniciar, a `agencia-2` abortou a transação pendente e enviou o `ABORT` às agências `0` e `1`:
+* **Verificação do invariante:** **Respeitado.** A conta `0` manteve o saldo de R$ 1.000 com `reservado: 0`, e a soma total dos saldos seguiu inalterada em R$ 1.500.
+
+---
+
+#### Cenário 4: Coordenador cai depois de decidir COMMIT (`coordenador-apos-decidir`)
+
+* **O que foi feito:** Foi configurada a variável `FALHA_2PC_2="coordenador-apos-decidir"` na líder (`agencia-2`) e disparada uma transferência de R$ 100 da conta `0` (saldo inicial R$ 900) para a conta `1` (saldo inicial R$ 600).
+* **O que se esperava:** Que o coordenador gravasse a decisão `COMMIT` em disco antes de cair, o cliente recebesse erro 503 pela queda, mas ao reiniciar automaticamente o coordenador reentregasse o `COMMIT` e concluísse a transferência.
+* **O que se observou:** O cliente recebeu a resposta de erro `"Coordenador indisponível. Nada foi aplicado; tente novamente."`, porém, segundos depois, a consulta às contas mostrou que o débito e o crédito foram efetivados pela reentrega automática:
+* **Verificação do invariante:** **Respeitado.** O dinheiro saiu de uma conta e entrou na outra sem perdas (soma mantida em R$ 1.500) e sem reservas presas (`reservado: 0`).
+
+---
+
+#### Cenário 5: O bloqueio do 2PC
+
+* **O que foi feito:** Com o reinício automático da `agencia-2` desativado temporariamente e `FALHA_2PC_2="coordenador-antes-de-decidir"` ativo, foi disparada uma transferência de R$ 100 da conta `0` (saldo de R$ 800) para a conta `1`. Após a queda da líder, ela foi mantida fora do ar para observar o comportamento dos participantes.
+* **O que se esperava:** Que os participantes ficassem "em dúvida" após votarem `SIM`, registrassem o bloqueio aguardando o coordenador, mantivessem os R$ 100 presos em `reservado` (impedindo o saque total da conta) e só liberassem o valor quando o coordenador voltasse ao ar.
+* **O que se observou:** Enquanto a `agencia-2` permaneceu desligada, a `agencia-0` ficou bloqueada tentando consultar o status da transação, mantendo `reservado: 100` (`disponivel: 700`) e recusando um saque de R$ 800 com erro 422 (`Saldo insuficiente`). Ao religar a `agencia-2`, o aborto presumido foi aplicado e a reserva foi liberada.
+* **Verificação do invariante:** **Respeitado.** Durante o bloqueio o dinheiro ficou protegido (impedindo gasto duplo) e, após o retorno do coordenador, a reserva foi liberada (`reservado: 0`) mantendo a soma total dos saldos intacta.
+
