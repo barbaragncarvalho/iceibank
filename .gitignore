@@ -6,3 +6,7 @@ agencia/data/*.jsonl
 # Sistema
 Thumbs.db
 desktop.ini
+
+.env
+agencia/data/
+serverless/build/
