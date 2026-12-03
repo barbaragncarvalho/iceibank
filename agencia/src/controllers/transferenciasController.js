@@ -1,60 +1,41 @@
-import * as config from "../config.js";
-import { publicar } from "../services/mensageria.js";
+import * as config from '../config.js';
+import clienteInterno from '../services/clienteInterno.js';
 
-async function transferir(req, res) {
-  const { contas, relogio, registro, idAgencia } = req.app.locals;
-  const { idOrigem, idDestino, valor } = req.body;
-
-  const contaOrigem = contas.get(idOrigem);
-  if (!contaOrigem)
-    return res
-      .status(404)
-      .json({ erro: "Conta de origem não encontrada nesta agência." });
-  if (contaOrigem.saldo < valor)
-    return res.status(400).json({ erro: "Saldo insuficiente." });
-
-  const agenciaDestino = config.agenciaResponsavel(idDestino);
-
-  const vetorDebito = relogio.eventoLocal();
-  contaOrigem.saldo -= valor;
-  registro.registrar("TRANSFERENCIA_DEBITO", vetorDebito, {
-    idOrigem,
-    idDestino,
-    valor,
-  });
-
-  if (agenciaDestino === idAgencia) {
-    const contaDestino = contas.get(idDestino);
-    if (!contaDestino) {
-      contaOrigem.saldo += valor;
-      return res.status(404).json({ erro: "Conta de destino não encontrada." });
+// Qualquer agência recebe o pedido do cliente, mas quem COORDENA o 2PC é sempre
+// o líder eleito pelo Bully. Se não for o líder, encaminha o pedido a ele.
+function criarTransferenciasController({ idAgencia, bully, coordenador }) {
+  async function transferir(req, res) {
+    const { idOrigem, idDestino, valor } = req.body;
+    if (!Number.isInteger(idOrigem) || !Number.isInteger(idDestino) || typeof valor !== 'number' || valor <= 0) {
+      return res.status(400).json({ erro: 'Informe idOrigem, idDestino (inteiros) e valor (> 0).' });
     }
-    const vetorCredito = relogio.eventoLocal();
-    contaDestino.saldo += valor;
-    registro.registrar("TRANSFERENCIA_CREDITO", vetorCredito, {
-      idOrigem,
-      idDestino,
-      valor,
-    });
-    return res.json({ mensagem: "Transferência concluída (mesma agência)." });
+    if (idOrigem === idDestino) return res.status(400).json({ erro: 'Origem e destino devem ser diferentes.' });
+
+    const lider = bully.obterLiderAtual();
+    if (lider === null) return res.status(503).json({ erro: 'Sem líder eleito no momento. Tente novamente.' });
+
+    try {
+      if (lider === idAgencia) {
+        const r = await coordenador.coordenar({ idOrigem, idDestino, valor });
+        return res.status(r.resultado === 'COMMIT' ? 200 : 422).json(r);
+      }
+      const url = config.AGENCIAS.find((a) => a.id === lider).url;
+      const resp = await clienteInterno.post(`${url}/2pc/coordenar`, { idOrigem, idDestino, valor }, { timeout: 15000, validateStatus: () => true });
+      return res.status(resp.status).json(resp.data);
+    } catch (erro) {
+      return res.status(503).json({ erro: 'Coordenador indisponível. Nada foi aplicado; tente novamente.' });
+    }
   }
 
-  // Em vez de chamar a outra agência diretamente (Sprint 1), publicamos um
-  // evento na exchange do RabbitMQ. A agência de destino consome quando
-  // estiver disponível - mesmo que esteja fora do ar agora, a mensagem fica
-  // retida na fila (durable) e é entregue quando ela voltar.
-  const vetorEnvio = relogio.aoEnviar();
-  await publicar(`agencia.${agenciaDestino}.creditar`, {
-    idConta: idDestino,
-    valor,
-    vetorEnvio,
-    origemAgencia: idAgencia,
-  });
+  // Rota interna: outra agência pede para este líder coordenar.
+  async function coordenarARequisicao(req, res) {
+    if (bully.obterLiderAtual() !== idAgencia) return res.status(409).json({ erro: 'Esta agência não é a líder.' });
+    const { idOrigem, idDestino, valor } = req.body;
+    const r = await coordenador.coordenar({ idOrigem, idDestino, valor });
+    res.status(r.resultado === 'COMMIT' ? 200 : 422).json(r);
+  }
 
-  res.json({
-    mensagem:
-      "Transferência publicada para a agência de destino (entrega assíncrona).",
-  });
+  return { transferir, coordenarARequisicao };
 }
 
-export { transferir };
+export default criarTransferenciasController;
