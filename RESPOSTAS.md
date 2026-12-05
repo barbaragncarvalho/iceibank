@@ -149,9 +149,18 @@ A diferença foi na forma de construir a interface e gerenciar o comportamento d
 
 ## Sprint 4
 
-## 2.1 Funcionalidade adicional:
+## 2.1 Funcionalidade adicional: Prazos do 2PC configuráveis por variáveis de ambiente
 
+Foi escolhida esta funcionalidade, em que os prazos do protocolo deixam de ser constantes no código e passam a vir de variáveis de ambiente, repassadas pelo `docker-compose.yml` (valores no arquivo `.env`, modelo em `.env.example`):
 
+| Variável | O que controla | Padrão |
+| --- | --- | --- |
+| `TIMEOUT_VOTO_MS` | Quanto o coordenador espera o voto de cada participante na fase 1; passou do prazo, o voto conta como NÃO (ABORT) | 2000 |
+| `TIMEOUT_ENCAMINHAMENTO_MS` | Quanto uma agência espera ao encaminhar o pedido de transferência para a líder | 15000 |
+| `INTERVALO_REENTREGA_MS` | De quanto em quanto tempo o coordenador reentrega decisões ainda não confirmadas | 3000 |
+| `INTERVALO_RESOLUCAO_MS` | De quanto em quanto tempo um participante em dúvida consulta o coordenador | 3000 |
+
+Essa funcionalidade é útil, pois os cenários da Parte D dependem de tempo: com o voto de 2 s, o cenário 2 leva alguns segundos para abortar. Com prazos menores, os testes de falha ficam rápidos e, com prazos maiores, uma rede lenta não aborta transferências à toa. 
 
 ## 5.10 - Parte A
 
