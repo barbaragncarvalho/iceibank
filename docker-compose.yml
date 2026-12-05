@@ -1,13 +1,20 @@
 services:
   agencia-0:
-    build: ./agencia
+    build: ./agenciaJava
     environment: &comum
       AGENCIA_ID: "0"
       FALHA_2PC: "${FALHA_2PC_0:-}"
       TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
       PORTA_BASE: "4000"
+      TIMEOUT_VOTO_MS: "${TIMEOUT_VOTO_MS:-2000}"
+      TIMEOUT_ENCAMINHAMENTO_MS: "${TIMEOUT_ENCAMINHAMENTO_MS:-15000}"
+      INTERVALO_REENTREGA_MS: "${INTERVALO_REENTREGA_MS:-3000}"
+      INTERVALO_RESOLUCAO_MS: "${INTERVALO_RESOLUCAO_MS:-3000}"
       AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
-      # Nuvem local (Parte F). Com SNS_TOPIC_ARN vazio, a agência não publica eventos.
+      SPRING_PROFILES_ACTIVE: docker
+      DATA_DIR: /dados
+      RABBITMQ_URL: ${RABBITMQ_URL:-}
       AWS_ENDPOINT_URL: http://localstack:4566
       AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
@@ -17,7 +24,7 @@ services:
     volumes: [ "dados-0:/dados" ]
     restart: on-failure
   agencia-1:
-    build: ./agencia
+    build: ./agenciaJava
     environment:
       <<: *comum
       AGENCIA_ID: "1"
@@ -26,7 +33,7 @@ services:
     volumes: [ "dados-1:/dados" ]
     restart: on-failure
   agencia-2:
-    build: ./agencia
+    build: ./agenciaJava
     environment:
       <<: *comum
       AGENCIA_ID: "2"
@@ -35,13 +42,13 @@ services:
     volumes: [ "dados-2:/dados" ]
     restart: on-failure
   localstack:
-    profiles: [ "nuvem" ] # só sobe com: docker compose --profile nuvem up
+    profiles: [ "nuvem" ]
     image: localstack/localstack
     ports: [ "4566:4566" ]
     environment:
       LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock # o LocalStack cria containers para executar as Lambdas
+      - /var/run/docker.sock:/var/run/docker.sock
       - ./localstack:/scripts:ro
       - ./serverless/build:/serverless:ro
 

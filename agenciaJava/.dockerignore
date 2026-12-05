@@ -1,0 +1,8 @@
+target
+data
+.git
+.idea
+.vscode
+*.log
+.mvn/wrapper/maven-wrapper.jar
+src/main/resources/application.properties

@@ -1,8 +1,9 @@
 spring.application.name=agenciaJava
 
+# Offset pessoal: porta base = 4000 + offset
 app.offset=47
 
-# ID da agência via variável de ambiente
+# ID da agência (0, 1 ou 2) via variável de ambiente
 agencia.id=${AGENCIA_ID:0}
 
 jwt.secret=${JWT_SECRET:uma-chave-secreta-do-iceibank-com-mais-de-32-caracteres}

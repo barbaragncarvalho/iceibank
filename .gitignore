@@ -1,4 +1,3 @@
-@"
 # Node
 node_modules/
 agencia/data/*.jsonl
@@ -6,7 +5,9 @@ agencia/data/*.jsonl
 # Sistema
 Thumbs.db
 desktop.ini
-
 .env
 agencia/data/
-serverless/build/
+serverless/build/*.jar
+agenciaJava/data/
+serverless-java/target/
+agenciaJava/target/
