@@ -1,12 +1,13 @@
 package br.iceibank.agenciaJava.config;
 
-import br.iceibank.agenciaJava.controller.ContaController;
-import br.iceibank.agenciaJava.model.ContaModel;
+import br.iceibank.agenciaJava.services.AlertasService;
+import br.iceibank.agenciaJava.services.ContaService;
 import br.iceibank.agenciaJava.services.RegistroEventos;
 import br.iceibank.agenciaJava.services.RelogioVetorial;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
-
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -15,45 +16,36 @@ public class MensageriaConsumer {
 
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
-    private final ContaController contaController;
+    private final ContaService contas;
+    private final AlertasService alertas;
 
-    public MensageriaConsumer(RelogioVetorial relogio, RegistroEventos registro, ContaController contaController) {
+    public MensageriaConsumer(RelogioVetorial relogio, RegistroEventos registro, ContaService contas,
+                              AlertasService alertas) {
         this.relogio = relogio;
         this.registro = registro;
-        this.contaController = contaController;
+        this.contas = contas;
+        this.alertas = alertas;
     }
 
     @RabbitListener(queues = "#{filaAgencia.name}")
     public void receberCreditoRemoto(Map<String, Object> mensagem) {
         int idConta = ((Number) mensagem.get("idConta")).intValue();
-        double valor = ((Number) mensagem.get("valor")).doubleValue();
+        BigDecimal valor = new BigDecimal(mensagem.get("valor").toString());
         int origemAgencia = ((Number) mensagem.get("origemAgencia")).intValue();
 
-        List<?> vetorList = (List<?>) mensagem.get("vetorEnvio");
-        int[] vetorEnvio = vetorList.stream()
-                .mapToInt(item -> ((Number) item).intValue())
-                .toArray();
+        int[] ts = relogio.aoReceber(extrairVetor(mensagem.get("vetorEnvio")));
 
-        int[] ts = relogio.aoReceber(vetorEnvio);
+        Map<String, Object> detalhes = new LinkedHashMap<>();
+        detalhes.put("idConta", idConta);
+        detalhes.put("valor", valor);
+        detalhes.put("origemAgencia", origemAgencia);
 
-        ContaModel conta = contaController.getContas().get(idConta);
-        if (conta == null) {
-            registro.registrar("CREDITO_REMOTO_FALHOU", ts, Map.of(
-                    "idConta", idConta,
-                    "valor", valor,
-                    "origemAgencia", origemAgencia,
-                    "motivo", "conta não encontrada"));
+        if (!contas.creditarDaFila(idConta, valor)) {
+            detalhes.put("motivo", "conta não encontrada");
+            registro.registrar("CREDITO_REMOTO_FALHOU", ts, detalhes);
             return;
         }
-
-        synchronized (conta) {
-            conta.setSaldoInicial(conta.getSaldoInicial() + valor);
-        }
-
-        registro.registrar("TRANSFERENCIA_CREDITO_REMOTO", ts, Map.of(
-                "idConta", idConta,
-                "valor", valor,
-                "origemAgencia", origemAgencia));
+        registro.registrar("TRANSFERENCIA_CREDITO_REMOTO", ts, detalhes);
     }
 
     @RabbitListener(queues = "#{filaAlertas.name}")
@@ -64,6 +56,13 @@ public class MensageriaConsumer {
         String textoAlerta = "⚠️ Atenção! Conta com saldo baixo: R$ " + saldoAtual + "!";
         System.out.println("\n" + textoAlerta + "\n");
 
-        contaController.adicionarAlerta(idConta, textoAlerta);
+        alertas.adicionar(idConta, textoAlerta);
+    }
+
+    private static int[] extrairVetor(Object bruto) {
+        if (bruto instanceof List<?> lista) {
+            return lista.stream().mapToInt(item -> ((Number) item).intValue()).toArray();
+        }
+        return null;
     }
 }
