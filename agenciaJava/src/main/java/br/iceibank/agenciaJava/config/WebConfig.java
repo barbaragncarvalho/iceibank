@@ -9,9 +9,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebConfig implements WebMvcConfigurer {
 
     private final JwtInterceptor jwtInterceptor;
+    private final TokenInternoInterceptor tokenInternoInterceptor;
 
-    public WebConfig(JwtInterceptor jwtInterceptor) {
+    public WebConfig(JwtInterceptor jwtInterceptor, TokenInternoInterceptor tokenInternoInterceptor) {
         this.jwtInterceptor = jwtInterceptor;
+        this.tokenInternoInterceptor = tokenInternoInterceptor;
     }
 
     @Override
@@ -28,5 +30,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(jwtInterceptor)
                 .addPathPatterns("/contas/**", "/transferencias")
                 .excludePathPatterns("/auth/login", "/auth/registro", "/contas/*/creditar-remoto", "/bully/**");
+        registry.addInterceptor(tokenInternoInterceptor)
+                .addPathPatterns("/2pc/**", "/bully/eleicao", "/bully/coordenador");
     }
 }
