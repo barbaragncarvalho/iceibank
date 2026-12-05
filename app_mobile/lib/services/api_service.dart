@@ -458,25 +458,45 @@ class ApiService {
     required int destinoId,
     required double valor,
   }) async {
-    final response = await http
-        .post(
-          Uri.parse(
-              '${urlAgencia(agenciaOrigemId)}/contas/$origemId/transferir'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'agenciaDestino': agenciaDestinoId,
-            'contaDestino': destinoId,
-            'valor': valor,
-          }),
-        )
-        .timeout(const Duration(seconds: 4));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return JsonMap.from(data);
-    } else {
-      throw Exception(data['erro'] ?? 'Falha na transferência.');
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('${urlAgencia(agenciaOrigemId)}/transferencias'),
+            headers: await _headers(),
+            body: jsonEncode({
+              'idOrigem': origemId,
+              'idDestino': destinoId,
+              'valor': valor,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw Exception(
+          'A transferência demorou para responder. Consulte o saldo antes de tentar novamente.');
+    } on SocketException {
+      throw Exception('Agência indisponível. Nada foi transferido.');
     }
+
+    dynamic data;
+    try {
+      data = jsonDecode(response.body);
+    } catch (_) {
+      data = null;
+    }
+
+    if (response.statusCode == 200 && data is Map) {
+      return JsonMap.from(data);
+    }
+    final erro = data is Map ? data['erro'] : null;
+    if (response.statusCode == 422) {
+      throw Exception(erro ?? 'Transferência abortada. Nenhum valor foi movimentado.');
+    }
+    if (response.statusCode == 503) {
+      throw Exception(
+          erro ?? 'Coordenador indisponível. Nada foi aplicado; tente novamente.');
+    }
+    throw Exception(erro ?? 'Falha na transferência.');
   }
 
   static Future<void> salvarContaLocal(ContaModel conta) async {
