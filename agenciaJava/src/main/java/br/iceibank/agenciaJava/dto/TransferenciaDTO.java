@@ -1,14 +1,14 @@
 package br.iceibank.agenciaJava.dto;
 
-public class TransferenciaDTO {
-    private int idOrigem;
-    private int idDestino;
-    private double valor;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
-    public int getIdOrigem() { return idOrigem; }
-    public void setIdOrigem(int idOrigem) { this.idOrigem = idOrigem; }
-    public int getIdDestino() { return idDestino; }
-    public void setIdDestino(int idDestino) { this.idDestino = idDestino; }
-    public double getValor() { return valor; }
-    public void setValor(double valor) { this.valor = valor; }
+import java.math.BigDecimal;
+
+public record TransferenciaDTO(
+        @NotNull @PositiveOrZero Integer idOrigem,
+        @NotNull @PositiveOrZero Integer idDestino,
+        @NotNull @Positive(message = "deve ser maior que zero") @Digits(integer = 15, fraction = 2) BigDecimal valor) {
 }
