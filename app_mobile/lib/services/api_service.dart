@@ -36,7 +36,7 @@ class OperacaoOfflineSalvaException implements Exception {
 
 class ApiService {
   static const String host = 'http://10.0.2.2';
-  static int portaBase = 4047;
+  static int portaBase = 4000;
 
   static String urlAgencia(int idAgencia) => '$host:${portaBase + idAgencia}';
 
