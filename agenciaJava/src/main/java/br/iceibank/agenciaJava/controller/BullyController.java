@@ -23,7 +23,7 @@ public class BullyController {
     @PostMapping("/eleicao")
     public ResponseEntity<?> receberEleicao(@RequestBody Map<String, Object> body) {
         int origemId = ((Number) body.get("origemId")).intValue();
-        int[] vetor = extrairVetor(body.get("vetor"));
+        int[] vetor = extrairVetor(body.getOrDefault("vetorEnvio", body.get("vetor")));
         bullyService.aoReceberEleicao(origemId, vetor);
         return ResponseEntity.ok(Map.of("ok", true, "idAgencia", config.getIdAgencia()));
     }
@@ -31,7 +31,7 @@ public class BullyController {
     @PostMapping("/coordenador")
     public ResponseEntity<?> receberCoordenador(@RequestBody Map<String, Object> body) {
         int liderId = ((Number) body.get("liderId")).intValue();
-        int[] vetor = extrairVetor(body.get("vetor"));
+        int[] vetor = extrairVetor(body.getOrDefault("vetorEnvio", body.get("vetor")));
         bullyService.aoReceberCoordenador(liderId, vetor);
         return ResponseEntity.ok(Map.of("ok", true));
     }
