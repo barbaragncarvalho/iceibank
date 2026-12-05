@@ -1,6 +1,7 @@
 package br.iceibank.agenciaJava.services;
 
 import br.iceibank.agenciaJava.config.AgenciaConfig;
+import br.iceibank.agenciaJava.config.TokenInternoInterceptor;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,13 +95,14 @@ public class BullyService {
             for (int idMaior : maiores) {
                 try {
                     int[] vetorEnvio = relogio.aoEnviar();
-                    String url = AgenciaConfig.getUrlAgencia(idMaior) + "/bully/eleicao";
-                    String body = "{\"origemId\":" + meuId + ",\"vetor\":" + vetorParaJson(vetorEnvio) + "}";
+                    String url = config.getUrlAgencia(idMaior) + "/bully/eleicao";
+                    String body = "{\"origemId\":" + meuId + ",\"vetorEnvio\":" + vetorParaJson(vetorEnvio) + "}";
 
                     HttpRequest request = HttpRequest.newBuilder()
                             .uri(URI.create(url))
                             .timeout(Duration.ofSeconds(1))
                             .header("Content-Type", "application/json")
+                            .header(TokenInternoInterceptor.CABECALHO, config.getTokenInterno())
                             .POST(HttpRequest.BodyPublishers.ofString(body))
                             .build();
 
@@ -137,13 +139,14 @@ public class BullyService {
             CompletableFuture.runAsync(() -> {
                 try {
                     int[] vetorEnvio = relogio.aoEnviar();
-                    String url = AgenciaConfig.getUrlAgencia(destinoId) + "/bully/coordenador";
-                    String body = "{\"liderId\":" + meuId + ",\"vetor\":" + vetorParaJson(vetorEnvio) + "}";
+                    String url = config.getUrlAgencia(destinoId) + "/bully/coordenador";
+                    String body = "{\"liderId\":" + meuId + ",\"vetorEnvio\":" + vetorParaJson(vetorEnvio) + "}";
 
                     HttpRequest request = HttpRequest.newBuilder()
                             .uri(URI.create(url))
                             .timeout(Duration.ofSeconds(1))
                             .header("Content-Type", "application/json")
+                            .header(TokenInternoInterceptor.CABECALHO, config.getTokenInterno())
                             .POST(HttpRequest.BodyPublishers.ofString(body))
                             .build();
 
@@ -172,6 +175,13 @@ public class BullyService {
                 ? relogio.aoReceber(vetorRemoto)
                 : relogio.eventoLocal();
 
+        if (liderId < config.getIdAgencia()) {
+            registro.registrar("LIDER_MENOR_REJEITADO", ts,
+                    Map.of("liderId", liderId, "agencia", config.getIdAgencia()));
+            CompletableFuture.runAsync(this::iniciarEleicao);
+            return;
+        }
+
         setLiderAtual(liderId);
         registro.registrar("COORDENADOR_RECEBIDO", ts, Map.of("novoLider", liderId));
         System.out.println(
@@ -188,10 +198,11 @@ public class BullyService {
                 return;
             }
             if (lider == meuId) {
+                cederSeHouverAgenciaMaior(meuId);
                 return;
             }
 
-            String url = AgenciaConfig.getUrlAgencia(lider) + "/bully/lider";
+            String url = config.getUrlAgencia(lider) + "/bully/lider";
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(1))
@@ -206,6 +217,29 @@ public class BullyService {
             Integer liderSuspeito = getLiderAtual();
             if (liderSuspeito != null && liderSuspeito != config.getIdAgencia()) {
                 tratarFalhaLider(liderSuspeito);
+            }
+        }
+    }
+
+    private void cederSeHouverAgenciaMaior(int meuId) {
+        for (int id = meuId + 1; id < AgenciaConfig.NUMERO_AGENCIAS; id++) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(config.getUrlAgencia(id) + "/bully/lider"))
+                        .timeout(Duration.ofSeconds(1))
+                        .GET()
+                        .build();
+                if (httpClient.send(request, HttpResponse.BodyHandlers.ofString()).statusCode() == 200) {
+                    registro.registrar("LIDER_MAIOR_DETECTADO", relogio.eventoLocal(),
+                            Map.of("agencia", meuId, "maiorNoAr", id));
+                    iniciarEleicao();
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception ignored) {
+            
             }
         }
     }
@@ -229,7 +263,7 @@ public class BullyService {
                 online = true;
             } else {
                 try {
-                    String url = AgenciaConfig.getUrlAgencia(id) + "/bully/lider";
+                    String url = config.getUrlAgencia(id) + "/bully/lider";
                     HttpRequest req = HttpRequest.newBuilder()
                             .uri(URI.create(url))
                             .timeout(Duration.ofMillis(700))
@@ -244,7 +278,7 @@ public class BullyService {
             }
             var infoNo = new LinkedHashMap<String, Object>();
             infoNo.put("idAgencia", id);
-            infoNo.put("url", AgenciaConfig.getUrlAgencia(id));
+            infoNo.put("url", config.getUrlAgencia(id));
             infoNo.put("online", online);
             infoNo.put("ehLider", lider != null && lider == id);
             nos.add(infoNo);

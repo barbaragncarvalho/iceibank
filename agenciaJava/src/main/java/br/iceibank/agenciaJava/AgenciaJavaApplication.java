@@ -18,11 +18,11 @@ public class AgenciaJavaApplication {
 
 	@Bean
 	public RegistroEventos registroEventos(AgenciaConfig config) throws IOException {
-		return new RegistroEventos("agencia-" + config.getIdAgencia());
+		return new RegistroEventos("agencia-" + config.getIdAgencia(), config.getDiretorioDados());
 	}
 
 	@Bean
 	public RelogioVetorial relogioVetorial(AgenciaConfig config) {
-		return new RelogioVetorial(config.getIdAgencia(), 3);
+		return new RelogioVetorial(config.getIdAgencia(), AgenciaConfig.NUMERO_AGENCIAS);
 	}
 }
